@@ -29,6 +29,9 @@ $is( 'full width', $w[1]['fields'][0]['cols'], 12 );
 $is( 'default choice', array_column( $w[1]['fields'][0]['options'], 'default' ), array( true, false ) );
 $is( 'hidden value', array( $w[2]['fields'][0]['default_value'], $w[2]['fields'][0]['custom_value'] ), array( 'custom_value', 'none' ) );
 
+$q = $b::wrappers( array( array( 'type' => 'hidden', 'name' => 'hidden-1', 'label' => 'Piece', 'from_page' => true ) ), array( 'hidden-1' => array( 'default_value' => 'custom_value', 'custom_value' => 'none' ) ) )[0]['fields'][0];
+$is( 'a hidden box the page fills in', array( $q['default_value'], isset( $q['custom_value'] ) ), array( 'query', false ) );
+
 $kept = $b::wrappers( array( array( 'type' => 'text', 'name' => 'text-1', 'label' => 'New' ) ), array( 'text-1' => array( 'element_id' => 'text-1', 'placeholder' => 'Kept', 'required' => 'true', 'field_label' => 'Old', 'cols' => '6' ) ) );
 $k = $kept[0]['fields'][0];
 $is( 'editing keeps what the editor does not send', array( $k['placeholder'], $k['required'], $k['field_label'] ), array( 'Kept', 'true', 'New' ) );

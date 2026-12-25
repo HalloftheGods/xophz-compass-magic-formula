@@ -2,7 +2,8 @@
 /**
  * Turns a plain form description (as sent to /conjure and /forms/{id}/fields) into Forminator's format.
  *
- * Fields:        type, label, name, required, required_message, placeholder, limit, value (hidden), options, row
+ * Fields:        type, label, name, required, required_message, placeholder, limit, options, row,
+ *                value (hidden: always this) or from_page (hidden: whatever the page's script puts in it)
  *                Fields that share the same "row" sit side by side.
  * Settings:      submit_text, thank_you, invalid_message, honeypot, plain (no Forminator styling), load_fresh (for cached pages)
  * Notifications: to, subject, message, reply_to, label. Field values go in as {text-1}, {textarea-1} and so on.
@@ -65,6 +66,11 @@ class Xophz_Compass_Magic_Formula_Builder {
 		if ( 'hidden' === $type && isset( $field['value'] ) ) {
 			$element['default_value'] = 'custom_value';
 			$element['custom_value']  = self::text( $field, 'value' );
+		}
+		if ( 'hidden' === $type && ! empty( $field['from_page'] ) ) {
+			// "query" is the one kind whose submitted value Forminator keeps; it resets every other kind when saving.
+			$element['default_value'] = 'query';
+			unset( $element['custom_value'] );
 		}
 		if ( ! empty( $field['options'] ) && is_array( $field['options'] ) ) {
 			$element['options'] = array();
