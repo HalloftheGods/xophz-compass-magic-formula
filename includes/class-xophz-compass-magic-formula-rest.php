@@ -191,58 +191,31 @@ class Xophz_Compass_Magic_Formula_REST {
             return new WP_Error( 'invalid_fields', 'Invalid or empty fields provided for conjuring.', array( 'status' => 400 ) );
         }
 
-        $wrappers = array();
-        $has_page_break = false;
-
-        foreach ( $fields as $index => $field ) {
-            $type = isset($field['type']) ? sanitize_text_field($field['type']) : 'text';
-            $label = isset($field['label']) ? sanitize_text_field($field['label']) : 'Field ' . ($index + 1);
-            $slug = isset($field['name']) ? sanitize_text_field($field['name']) : ( $type . '-' . ($index + 1) );
-            
-            if ( $type === 'page-break' ) {
-                $has_page_break = true;
-            }
-
-            $element = array(
-                'element_id'  => $slug,
-                'type'        => $type,
-                'field_label' => $label,
-                'cols'        => 12
-            );
-
-            if ( isset($field['options']) && is_array($field['options']) ) {
-                $options = array();
-                foreach ( $field['options'] as $opt ) {
-                    $options[] = array(
-                        'label' => sanitize_text_field( $opt['label'] ?? '' ),
-                        'value' => sanitize_text_field( $opt['value'] ?? '' ),
-                        'limit' => '',
-                        'default' => false
-                    );
-                }
-                $element['options'] = $options;
-            }
-
-            $wrappers[] = array(
-                'wrapper_id' => 'wrapper-' . uniqid(),
-                'fields' => array( $element )
-            );
+        $wrappers = Xophz_Compass_Magic_Formula_Builder::wrappers( $fields );
+        if ( ! $wrappers ) {
+            return new WP_Error( 'invalid_fields', 'None of the fields could be read.', array( 'status' => 400 ) );
         }
 
-        $settings = array(
-            'formName' => $name,
-            'version'  => '1.0'
-        );
+        $settings = Xophz_Compass_Magic_Formula_Builder::settings( $name, is_array( $params['settings'] ?? null ) ? $params['settings'] : array() );
 
-        if ( $has_page_break || count($fields) > 8 ) {
+        if ( in_array( 'page-break', array_column( $fields, 'type' ), true ) || count( $fields ) > 8 ) {
             $settings['use_save_and_continue'] = 'true';
             $settings['sc_email_link'] = 'true';
         }
 
-        $form_id = Forminator_API::add_form( $name, $wrappers, $settings, 'publish' );
+        $status  = 'draft' === ( $params['status'] ?? '' ) ? 'draft' : 'publish';
+        $form_id = Forminator_API::add_form( $name, $wrappers, $settings, $status );
 
         if ( is_wp_error( $form_id ) ) {
             return $form_id;
+        }
+
+        // Without "notifications", Forminator's own default stays: one email to the site's admin address.
+        if ( isset( $params['notifications'] ) && is_array( $params['notifications'] ) ) {
+            $saved = $this->save_extras( $form_id, Xophz_Compass_Magic_Formula_Builder::notifications( $params['notifications'] ) );
+            if ( is_wp_error( $saved ) ) {
+                return $saved;
+            }
         }
 
         return rest_ensure_response( array(
@@ -250,6 +223,20 @@ class Xophz_Compass_Magic_Formula_REST {
             'form_id' => $form_id,
             'message' => 'Form conjured successfully!'
         ) );
+    }
+
+    /** Sets a form's emails (and, after an edit, puts its after-submit behaviour back) without touching anything else. */
+    private function save_extras( $form_id, array $notifications, $behaviors = null ) {
+        $model = Forminator_Base_Form_Model::get_model( $form_id );
+        if ( ! is_object( $model ) ) {
+            return new WP_Error( 'not_found', 'Form not found', array( 'status' => 404 ) );
+        }
+        $model->notifications = $notifications;
+        $model->settings['notification_count'] = count( $notifications );
+        if ( null !== $behaviors ) {
+            $model->behaviors = $behaviors;
+        }
+        return $model->save();
     }
 
     public function get_mappings( WP_REST_Request $request ) {
@@ -478,41 +465,34 @@ class Xophz_Compass_Magic_Formula_REST {
             $settings['formName'] = $name;
         }
 
-        $wrappers = array();
-        foreach ( $fields as $index => $field ) {
-            $type  = sanitize_text_field( $field['type'] ?? 'text' );
-            $label = sanitize_text_field( $field['label'] ?? 'Field ' . ( $index + 1 ) );
-            $slug  = sanitize_text_field( $field['name'] ?? $type . '-' . ( $index + 1 ) );
-
-            $element = array(
-                'element_id'  => $slug,
-                'id'          => $slug,
-                'type'        => $type,
-                'field_label' => $label,
-                'required'    => isset( $field['required'] ) && $field['required'] ? 'true' : 'false',
-                'cols'        => 12,
-            );
-
-            if ( ! empty( $field['options'] ) && is_array( $field['options'] ) ) {
-                $element['options'] = array_map( function( $o ) {
-                    return array(
-                        'label'   => sanitize_text_field( $o['label'] ?? '' ),
-                        'value'   => sanitize_text_field( $o['value'] ?? '' ),
-                        'limit'   => '',
-                        'default' => false,
-                    );
-                }, $field['options'] );
+        // Keep whatever the editor does not send: placeholders, messages, limits, side-by-side rows.
+        $existing = array();
+        $rows     = array();
+        $saved    = Forminator_API::get_form_wrappers( $form_id );
+        foreach ( is_array( $saved ) ? $saved : array() as $wrapper ) {
+            foreach ( $wrapper['fields'] ?? array() as $raw ) {
+                $existing[ $raw['element_id'] ] = $raw;
+                $rows[ $raw['element_id'] ]     = $wrapper['wrapper_id'] ?? $raw['element_id'];
             }
-
-            $wrappers[] = array(
-                'wrapper_id' => 'wrapper-' . $slug,
-                'fields'     => array( $element ),
-            );
         }
+        foreach ( $fields as &$field ) {
+            if ( is_array( $field ) && ! isset( $field['row'] ) && isset( $rows[ $field['name'] ?? '' ] ) ) {
+                $field['row'] = $rows[ $field['name'] ];
+            }
+        }
+        unset( $field );
+        $wrappers = Xophz_Compass_Magic_Formula_Builder::wrappers( $fields, $existing );
+
+        // Forminator's update clears these two, so they go back in afterwards.
+        $notifications = (array) ( $form->notifications ?? array() );
+        $behaviors     = (array) ( $form->behaviors ?? array() );
 
         $status = is_object( $form ) ? ( $form->status ?? '' ) : '';
         $result = Forminator_API::update_form( $form_id, $wrappers, $settings, $status );
 
+        if ( ! is_wp_error( $result ) ) {
+            $result = $this->save_extras( $form_id, $notifications, $behaviors );
+        }
         if ( is_wp_error( $result ) ) {
             return $result;
         }

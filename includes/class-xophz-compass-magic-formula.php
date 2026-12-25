@@ -133,6 +133,7 @@ class Xophz_Compass_Magic_Formula extends Xophz_Compass_Plugin_Base {
         /**
 		 * The class responsible for defining all REST API Endpoints.
 		 */
+		require_once plugin_dir_path( dirname( __FILE__ ) ) . 'includes/class-xophz-compass-magic-formula-builder.php';
 		require_once plugin_dir_path( dirname( __FILE__ ) ) . 'includes/class-xophz-compass-magic-formula-rest.php';
 
         /**
