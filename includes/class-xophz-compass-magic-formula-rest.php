@@ -284,8 +284,9 @@ class Xophz_Compass_Magic_Formula_REST {
         return rest_ensure_response( array( 'success' => true ) );
     }
 
+    /** Everything except submit and gate is for administrators: it lists people's emails and creates or changes forms. */
     public function check_permission() {
-        return true;
+        return current_user_can( 'manage_options' );
     }
 
     public function get_forms( WP_REST_Request $request ) {
